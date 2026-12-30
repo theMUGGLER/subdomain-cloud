@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subdomain cloud</title>
+<style>
+  :root {
+    color-scheme: light;
+    --sky: #e6f1fa; --cloud: #ffffff; --ink: #20364b; --soft: #4b647c;
+    --line: #cfe0ee; --blue: #1b69ab; --tint: #dcecf9;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: linear-gradient(#d6e8f7, #f3f9fd) fixed; color: var(--ink); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  #app { display: grid; grid-template-columns: minmax(0, 11fr) minmax(400px, 9fr); gap: 20px; height: 100vh; padding: 20px; }
+  .left { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 16px; min-height: 0; }
+  #map { position: relative; min-height: 0; overflow: hidden; }
+  #map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .panel { background: var(--cloud); border-radius: 20px; box-shadow: 0 6px 24px rgba(60, 110, 155, .13); }
+
+  .link { stroke: #b4cee3; stroke-width: 1.5; }
+  .bubble { cursor: pointer; outline: none; }
+  .bubble circle { fill: var(--cloud); stroke: transparent; stroke-width: 2; transition: fill .15s; }
+  .bubble:hover circle { fill: var(--tint); }
+  .bubble:focus-visible circle { stroke: var(--blue); }
+  .bubble.on circle { fill: var(--blue); }
+  .bubble text { text-anchor: middle; fill: var(--ink); font-size: 12px; }
+  .bubble .num { font-size: 18px; font-weight: 600; }
+  .bubble.on text { fill: #fff; }
+  .bubble.empty { opacity: .4; }
+  .root { font-weight: 600; }
+
+  .stats { padding: 14px 18px; display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .stat { display: grid; grid-template-columns: minmax(0, 1fr) 36px 48px; align-items: center; gap: 2px 8px; padding: 4px 6px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
+  .stat:hover, .stat.on { background: var(--tint); }
+  .stat span:nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+  .stat .pct { color: var(--soft); }
+  .stat i { grid-column: 1 / -1; height: 4px; border-radius: 0 4px 4px 0; background: var(--blue); }
+
+  .right { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 12px; }
+  .filters input[type=search] { flex: 1 1 100%; }
+  .filters input[type=search], .filters select { height: 36px; padding: 0 10px; border: 1px solid #a9c3d9; border-radius: 10px; background: #fff; min-width: 0; }
+  .filters select { flex: 1 1 130px; }
+  .filters label { display: flex; align-items: center; gap: 6px; }
+  .count { display: flex; justify-content: space-between; align-items: center; min-height: 24px; padding: 0 18px 8px; color: var(--soft); }
+  .plain { border: 0; background: none; color: var(--blue); cursor: pointer; padding: 2px 4px; text-decoration: underline; }
+  .scroll { overflow: auto; min-height: 0; border-top: 1px solid var(--line); border-radius: 0 0 20px 20px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { position: sticky; top: 0; background: var(--cloud); text-align: left; padding: 0; box-shadow: 0 1px 0 var(--line); }
+  th button { width: 100%; padding: 10px 8px; border: 0; background: none; font-weight: 600; text-align: left; cursor: pointer; white-space: nowrap; }
+  td { padding: 7px 8px; border-top: 1px solid #edf4fa; vertical-align: top; }
+  th:first-child button, td:first-child { padding-left: 18px; }
+  td:first-child { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; overflow-wrap: break-word; }
+  td:nth-child(2) { width: 24%; }
+  .tail { color: var(--soft); white-space: nowrap; }
+  td:nth-child(3) { white-space: nowrap; color: var(--soft); padding-right: 18px; }
+  .scope { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; background: var(--tint); color: #12508a; font: 600 11px/18px system-ui, sans-serif; white-space: nowrap; }
+  .none { padding: 28px 18px; color: var(--soft); }
+
+  #load { max-width: 520px; margin: 14vh auto 0; padding: 32px; }
+  #load h1 { margin: 0 0 8px; font-size: 22px; }
+  #load code { display: block; margin: 8px 0 20px; padding: 10px 12px; border-radius: 10px; background: var(--sky); }
+  body.drag #load { outline: 2px dashed var(--blue); }
+
+  @media (max-width: 900px) {
+    #app { grid-template-columns: minmax(0, 1fr); height: auto; padding: 12px; }
+    #map { height: 640px; }
+    .right { max-height: 85vh; }
+  }
+  @media (max-width: 560px) { .stats { grid-auto-flow: row; grid-template-columns: 1fr; grid-template-rows: none !important; } }
+</style>
+</head>
+<body>
+
+<section id="load" class="panel" hidden>
+  <h1>Open a subdomain list</h1>
+  <p id="why"></p>
+  <p>To load it automatically, run this in the folder and open the address it prints:</p>
+  <code>python3 -m http.server 8080 --bind 127.0.0.1</code>
+  <p>Or pick the file here, or drop it on this page:</p>
+  <input type="file" id="file" accept=".txt,text/plain" aria-label="Subdomain list">
+</section>
+
+<main id="app" hidden>
+  <div class="left">
+    <div id="map"></div>
+    <div id="stats" class="panel stats" aria-label="Category statistics"></div>
+  </div>
+  <div class="panel right">
+    <div class="filters">
+      <input type="search" id="q" placeholder="Filter by name" aria-label="Filter by name">
+      <select id="cat" aria-label="Category"></select>
+      <select id="env" aria-label="Environment"></select>
+      <label id="scopeBox"><input type="checkbox" id="scope"> In scope only</label>
+    </div>
+    <div class="count"><span id="count" role="status"></span><button class="plain" id="clear">Clear filters</button></div>
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th><button data-sort="host">Subdomain</button></th>
+          <th><button data-sort="cat">Category</button></th>
+          <th><button data-sort="env">Environment</button></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="none" id="none" hidden>No subdomains match these filters.</div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ================= SETTINGS: edit these for each target =================
+const FILE = "all_subs.txt";
+
+// Exact hosts the programme lets you test. They get an "in scope" tag.
+const IN_SCOPE = ["app.launchdarkly.com", "stream.launchdarkly.com", "events.launchdarkly.com", "docs.launchdarkly.com"];
+
+// Checked top to bottom: the FIRST match wins, so put specific rules first.
+// Each rule is tested against the part of the name before the root domain.
+// These are guesses from the name only, not proof of what a host does.
+const RULES = [
+  ["Customer & government", /\b(intuit|bellcanada|cust|federal|gov)\b/],
+  ["Monitoring",            /observability|honeycomb|otel|datadog|grafana|kibana|prometheus|sentry|syslog|vitalstat/],
+  ["Integrations",          /integration|slack|msteams|jira|trello|vsts|webhook|vercel|mcp|zapier/],
+  ["Streaming & events",    /stream|event|firehose|recorder|kafka|pubnub/],
+  ["Cache & delivery",      /varnish|\bcdn|\bedge\b|akamai|relay|\bstatic\b|proxy|[an]lb\b|error-pages/],
+  ["Data & exports",        /cockroach|postgres|mysql|mongo|redis|elastic|\bdb\b|data-export|analytics/],
+  ["Access & deploy",       /vpn|okta|\bsso\b|\bauth|x509|armory|deploy|\bgate\b|jenkins|gitlab|\bci\b/],
+  ["Internal tools",        /internal|\btools\b|retool|jamf|admin|account-prov|ticket-review|gonfalon|flagbearer/],
+  ["Docs & support",        /docs|academy|learn|support|help|status|trust|changelog|whatsnew|updates|resources|developers/],
+  ["APIs & SDKs",           /\bapi|sdk|graphql|mobile|\brest/],
+  ["Marketing & email",     /blog|\bwww|marketing|\bemail\b|\bmail|\bem\b|mta-sts|\btry\b|\bgo\b|hello|links|tracking|explore|smart|^(de|fr|it|es|jp)$/],
+  ["App & demos",           /\bapp\b|demo|sandbox|preview|avatars|user-content|launchpad/]
+];
+const OTHER = "Other";
+
+const ENVS = [
+  ["Staging",           /\b(stg|staging|preprod|pre-prod|uat)\b|staging\d/],
+  ["Dev & test",        /\b(dev|test|testing|qa)\b|test\d/],
+  ["Disaster recovery", /\bdr\b/],
+  ["Production",        /\b(prod|prd|production)\b/]
+];
+const NO_ENV = "Not stated";
+// ========================================================================
+
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const state = { q: "", cat: "", env: "", scope: false, sort: "host", dir: 1 };
+let hosts = [], root = "", cats = [];
+
+function el(tag, attrs, text, svg) {
+  const node = svg ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// ---- Read and sort the list ----
+function parse(text) {
+  const found = new Set();
+  // Strip terminal colours, and the <BR> tags Sublist3r sometimes leaves in
+  for (let line of text.replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n|<br\s*\/?>/i)) {
+    line = line.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^\*\./, "").replace(/[\/:\s,].*$/, "");
+    if (/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(line)) found.add(line);
+  }
+  return [...found];
+}
+
+function rootOf(host) {
+  const parts = host.split(".");
+  const twoPart = /^(com|co|org|net|gov|edu|ac)\.[a-z]{2}$/.test(parts.slice(-2).join("."));
+  return parts.slice(twoPart ? -3 : -2).join(".");
+}
+
+function match(rules, name, fallback) {
+  const rule = rules.find(([, pattern]) => pattern.test(name));
+  return rule ? rule[0] : fallback;
+}
+
+function load(text) {
+  const list = parse(text);
+  if (!list.length) return ask("No subdomains were found in that file.");
+  const tally = {};
+  list.forEach(h => { const r = rootOf(h); tally[r] = (tally[r] || 0) + 1; });
+  root = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0];
+  hosts = list.map(host => {
+    const name = host.endsWith("." + root) ? host.slice(0, -root.length - 1) : host;
+    return { host, cat: match(RULES, name, OTHER), env: match(ENVS, name, NO_ENV), scope: IN_SCOPE.includes(host) };
+  });
+  cats = [...RULES.map(r => r[0]), OTHER]
+    .map(name => ({ name, total: hosts.filter(h => h.cat === name).length }))
+    .filter(c => c.total).sort((a, b) => b.total - a.total);
+
+  options($("cat"), "All categories", cats.map(c => c.name));
+  options($("env"), "All environments", [...ENVS.map(e => e[0]), NO_ENV].filter(e => hosts.some(h => h.env === e)));
+  $("scopeBox").hidden = !hosts.some(h => h.scope);
+  document.title = root + " subdomains";
+  $("load").hidden = true;
+  $("app").hidden = false;
+  clearFilters();
+}
+
+function options(select, first, names) {
+  select.replaceChildren(new Option(first, ""), ...names.map(n => new Option(n, n)));
+}
+
+// ---- Bubble positions: a ring around the middle, nudged until none overlap ----
+function layout(W, H) {
+  const centre = { x: W / 2, y: H / 2, r: Math.min(W, H) * .15 + 14 };
+  const biggest = Math.max(...cats.map(c => c.total));
+  const max = Math.min(W, H) * .145, min = Math.min(44, max);
+  // Alternate large and small so the ring stays balanced
+  const order = [];
+  for (let a = 0, b = cats.length - 1; a <= b; a++, b--) { order.push(cats[a]); if (a !== b) order.push(cats[b]); }
+  const nodes = order.map((c, i) => {
+    const angle = -Math.PI / 2 + i * 2 * Math.PI / order.length;
+    const r = Math.max(min, max * Math.sqrt(c.total / biggest));
+    const home = { x: W / 2 + Math.cos(angle) * (W / 2 - max - 8), y: H / 2 + Math.sin(angle) * (H / 2 - max - 8) };
+    return { c, r, home, x: home.x, y: home.y };
+  });
+  const push = (a, b, share) => {
+    const dx = b.x - a.x || .1, dy = b.y - a.y || .1, d = Math.hypot(dx, dy), over = a.r + b.r + 8 - d;
+    if (over <= 0) return;
+    b.x += dx / d * over * share; b.y += dy / d * over * share;
+    if (share < 1) { a.x -= dx / d * over * share; a.y -= dy / d * over * share; }
+  };
+  for (let step = 0; step < 500; step++) {
+    if (step < 300) nodes.forEach(n => { n.x += (n.home.x - n.x) * .03; n.y += (n.home.y - n.y) * .03; });
+    nodes.forEach((a, i) => { for (let j = i + 1; j < nodes.length; j++) push(a, nodes[j], .5); push(centre, a, 1); });
+    nodes.forEach(n => { n.x = Math.min(W - n.r - 6, Math.max(n.r + 6, n.x)); n.y = Math.min(H - n.r - 10, Math.max(n.r + 6, n.y)); });
+  }
+  return { centre, nodes };
+}
+
+function button(node, label, pressed, action) {
+  node.setAttribute("role", "button");
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("aria-label", label);
+  node.setAttribute("aria-pressed", pressed);
+  node.onclick = action;
+  node.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); action(); } };
+}
+
+function drawMap(counts, shown) {
+  const W = $("map").clientWidth, H = $("map").clientHeight;
+  if (!W || !H) return;
+  const focused = document.activeElement && document.activeElement.getAttribute("data-key");
+  const { centre, nodes } = layout(W, H);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, undefined, true);
+  svg.innerHTML = '<defs><filter id="puff" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#3c6e9b" flood-opacity=".18"/></filter></defs>';
+  nodes.forEach(n => svg.append(el("line", { class: "link", x1: centre.x, y1: centre.y, x2: n.x, y2: n.y }, undefined, true)));
+
+  // Middle: a cloud made of overlapping circles
+  const middle = el("g", { class: "bubble root" + (state.cat ? "" : " all"), "data-key": "root" }, undefined, true);
+  const puffs = el("g", { filter: "url(#puff)" }, undefined, true);
+  const R = centre.r;
+  [[0, -.22, .62], [-.55, .08, .46], [.55, .06, .48], [-.22, .22, .5], [.25, .22, .5]].forEach(([x, y, r]) =>
+    puffs.append(el("circle", { cx: centre.x + x * R, cy: centre.y + y * R, r: r * R }, undefined, true)));
+  const size = Math.max(10, Math.min(15, R * 3.1 / root.length));
+  middle.append(puffs,
+    el("text", { x: centre.x, y: centre.y, style: `font-size:${size}px` }, root, true),
+    el("text", { x: centre.x, y: centre.y + 20 }, shown + " found", true));
+  button(middle, `${root}, show all categories`, !state.cat, () => pick(""));
+  svg.append(middle);
+
+  nodes.forEach(({ c, r, x, y }) => {
+    const n = counts[c.name] || 0;
+    const g = el("g", { class: "bubble" + (state.cat === c.name ? " on" : "") + (n ? "" : " empty"), "data-key": c.name }, undefined, true);
+    g.append(el("circle", { cx: x, cy: y, r, filter: "url(#puff)" }, undefined, true));
+    const words = c.name.split(" ");
+    const lines = words.length > 2 ? [words.slice(0, 2).join(" "), words.slice(2).join(" ")] : words;
+    g.append(el("text", { class: "num", x, y: y - (lines.length > 1 ? 9 : 2) }, n, true));
+    lines.forEach((line, i) => g.append(el("text", { x, y: y + (lines.length > 1 ? 8 : 15) + i * 14 }, line, true)));
+    button(g, `${c.name}, ${n} subdomains`, state.cat === c.name, () => pick(state.cat === c.name ? "" : c.name));
+    svg.append(g);
+  });
+  $("map").replaceChildren(svg);
+  if (focused) { const again = [...svg.querySelectorAll("[data-key]")].find(n => n.getAttribute("data-key") === focused); if (again) again.focus(); }
+}
+
+function drawStats(counts, shown) {
+  const biggest = Math.max(1, ...Object.values(counts));
+  $("stats").style.gridTemplateRows = `repeat(${Math.ceil(cats.length / 2)}, auto)`;
+  $("stats").replaceChildren(...cats.map(c => {
+    const n = counts[c.name] || 0;
+    const row = el("button", { class: "stat" + (state.cat === c.name ? " on" : ""), "aria-pressed": state.cat === c.name });
+    const bar = el("i", {});
+    bar.style.width = n / biggest * 100 + "%";
+    row.append(el("span", {}, c.name), el("span", {}, n), el("span", { class: "pct" }, (shown ? n / shown * 100 : 0).toFixed(1) + "%"), bar);
+    row.onclick = () => pick(state.cat === c.name ? "" : c.name);
+    return row;
+  }));
+}
+
+function drawTable(list) {
+  const key = state.sort;
+  list = [...list].sort((a, b) => state.dir * a[key].localeCompare(b[key]) || a.host.localeCompare(b.host));
+  $("rows").replaceChildren(...list.map(h => {
+    const row = el("tr", {}), first = el("td", {});
+    // Allow line breaks at the dots only, and fade the repeated root domain
+    const isSub = h.host.endsWith("." + root);
+    (isSub ? h.host.slice(0, -root.length) : h.host).split(/(?<=\.)/).forEach(part => first.append(part, el("wbr", {})));
+    if (isSub) first.append(el("span", { class: "tail" }, root));
+    if (h.scope) first.append(el("span", { class: "scope" }, "in scope"));
+    row.append(first, el("td", {}, h.cat), el("td", {}, h.env));
+    return row;
+  }));
+  document.querySelectorAll("[data-sort]").forEach(b => {
+    const on = b.dataset.sort === key;
+    b.textContent = b.textContent.replace(/ [↑↓]$/, "") + (on ? (state.dir > 0 ? " ↑" : " ↓") : "");
+    b.parentNode.setAttribute("aria-sort", on ? (state.dir > 0 ? "ascending" : "descending") : "none");
+  });
+  $("none").hidden = list.length > 0;
+  $("count").textContent = `Showing ${list.length} of ${hosts.length}`;
+  $("clear").hidden = !(state.q || state.cat || state.env || state.scope);
+}
+
+// Bubbles and stats follow the name, environment and scope filters.
+// The table also follows the chosen category.
+function draw() {
+  const base = hosts.filter(h => h.host.includes(state.q) && (!state.env || h.env === state.env) && (!state.scope || h.scope));
+  const counts = {};
+  base.forEach(h => counts[h.cat] = (counts[h.cat] || 0) + 1);
+  drawStats(counts, base.length);
+  drawMap(counts, base.length);
+  drawTable(state.cat ? base.filter(h => h.cat === state.cat) : base);
+}
+
+function pick(name) { state.cat = name; $("cat").value = name; document.querySelector(".scroll").scrollTop = 0; draw(); }
+function clearFilters() {
+  Object.assign(state, { q: "", cat: "", env: "", scope: false });
+  $("q").value = $("cat").value = $("env").value = "";
+  $("scope").checked = false;
+  draw();
+}
+
+$("q").oninput = e => { state.q = e.target.value.trim().toLowerCase(); draw(); };
+$("cat").onchange = e => pick(e.target.value);
+$("env").onchange = e => { state.env = e.target.value; draw(); };
+$("scope").onchange = e => { state.scope = e.target.checked; draw(); };
+$("clear").onclick = clearFilters;
+document.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => {
+  state.dir = state.sort === b.dataset.sort ? -state.dir : 1;
+  state.sort = b.dataset.sort;
+  draw();
+});
+let timer;
+window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => hosts.length && draw(), 120); });
+
+// ---- Loading ----
+function ask(reason) { $("why").textContent = reason; $("app").hidden = true; $("load").hidden = false; }
+$("file").onchange = async e => { if (e.target.files[0]) load(await e.target.files[0].text()); };
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drag"); });
+addEventListener("dragleave", () => document.body.classList.remove("drag"));
+addEventListener("drop", async e => {
+  e.preventDefault(); document.body.classList.remove("drag");
+  if (e.dataTransfer.files[0]) load(await e.dataTransfer.files[0].text());
+});
+
+if (location.protocol === "file:") {
+  ask("Browsers don't let a page opened by double-click read other files by itself.");
+} else {
+  fetch(FILE, { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error(); return r.text(); })
+    .then(load)
+    .catch(() => ask(`${FILE} was not found next to this page.`));
+}
+</script>
+</body>
+</html>
