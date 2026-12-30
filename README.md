@@ -17,6 +17,8 @@ DOMAIN="yourtargetdomain.com"
 subfinder -d "$DOMAIN" -all -silent | sort -u | tee "all_subs.txt"
 ```
 
+![Running subfinder in a terminal](screenshots/subfinder.png)
+
 Any text file with one subdomain per line also works.
 
 ### 2. Upload it for visualising
