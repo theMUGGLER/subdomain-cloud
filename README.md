@@ -4,6 +4,8 @@ A single-page visualiser for subdomain lists. It sorts subdomains into categorie
 
 It is one HTML file with no dependencies or build step. Your list is read in the browser and is not sent anywhere.
 
+![Results page: category bubbles, statistics and the subdomain table](screenshots/results.png)
+
 ## Usage
 
 ### 1. Collect subdomains
@@ -20,6 +22,8 @@ Any text file with one subdomain per line also works.
 ### 2. Upload it for visualising
 
 Open `subs_cloud.html` in a browser, then pick `all_subs.txt` or drop it on the page.
+
+![Upload page](screenshots/upload.png)
 
 To load the list automatically instead, put `all_subs.txt` next to `subs_cloud.html` and run this in that folder:
 

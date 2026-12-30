@@ -64,7 +64,9 @@
 
   #load { max-width: 520px; margin: 14vh auto 0; padding: 32px; }
   #load h1 { margin: 0 0 8px; font-size: 22px; }
-  #load code { display: block; margin: 8px 0 20px; padding: 10px 12px; border-radius: 10px; background: var(--sky); }
+  #load .auto { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--soft); }
+  #why { font-weight: 600; }
+  #load code { display: block; margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--sky); }
   body.drag #load { outline: 2px dashed var(--blue); }
 
   @media (max-width: 900px) {
@@ -78,12 +80,12 @@
 <body>
 
 <section id="load" class="panel" hidden>
-  <h1>Open a subdomain list</h1>
-  <p id="why"></p>
-  <p>To load it automatically, run this in the folder and open the address it prints:</p>
-  <code>python3 -m http.server 8080 --bind 127.0.0.1</code>
-  <p>Or pick the file here, or drop it on this page:</p>
+  <h1>Upload your subdomain list</h1>
+  <p id="why" role="alert" hidden></p>
+  <p>Choose a text file with one subdomain per line, or drop it anywhere on this page. The list stays in your browser.</p>
   <input type="file" id="file" accept=".txt,text/plain" aria-label="Subdomain list">
+  <p class="auto">To skip this step next time, save the list as <b id="auto"></b> next to this page, run this in that folder, then open this page from <b>http://127.0.0.1:8080</b>:</p>
+  <code>python3 -m http.server 8080 --bind 127.0.0.1</code>
 </section>
 
 <main id="app" hidden>
@@ -353,7 +355,7 @@ let timer;
 window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => hosts.length && draw(), 120); });
 
 // ---- Loading ----
-function ask(reason) { $("why").textContent = reason; $("app").hidden = true; $("load").hidden = false; }
+function ask(reason) { $("why").textContent = reason; $("why").hidden = !reason; $("auto").textContent = FILE; $("app").hidden = true; $("load").hidden = false; }
 $("file").onchange = async e => { if (e.target.files[0]) load(await e.target.files[0].text()); };
 addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drag"); });
 addEventListener("dragleave", () => document.body.classList.remove("drag"));
@@ -363,7 +365,7 @@ addEventListener("drop", async e => {
 });
 
 if (location.protocol === "file:") {
-  ask("Browsers don't let a page opened by double-click read other files by itself.");
+  ask("");
 } else {
   fetch(FILE, { cache: "no-store" })
     .then(r => { if (!r.ok) throw new Error(); return r.text(); })
